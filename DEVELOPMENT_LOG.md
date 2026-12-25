@@ -76,3 +76,31 @@
 
 ### Verification
 - [x] [Code0 Verification] Verified auto-incident creation & deduplication on `DOWN` checks, `GET /api/incidents` (`?status=` filter & `serviceId` population), `PATCH /api/incidents/:id/resolve` (Zod validation, `resolvedAt`, 409 double-resolve guard), and `GET /api/services/summary` via Jest + Supertest (33/33 total tests passing across Phase 1, Phase 2 & Phase 3).
+
+---
+
+## Phase 4: Frontend Auth & Dashboard
+
+### Files Created
+- `frontend/package.json` — Vite + React 19 frontend dependencies (`react`, `react-dom`, `react-router-dom`, `axios`, `recharts`, `lucide-react`) and devDependencies (`vite`, `@vitejs/plugin-react`).
+- `frontend/.env.example` — Environment template defining `VITE_API_URL=http://localhost:5000/api`.
+- `frontend/index.html` & `frontend/vite.config.js` — Vite entry shell loading `Plus Jakarta Sans` and `JetBrains Mono`.
+- `frontend/src/index.css` — Custom CSS variables and responsive DevOps dashboard styling (cards, tables, modals, badges, alerts, skeletons, and mobile breakpoints).
+- `frontend/src/services/api.js` — Axios client reading `VITE_API_URL`, attaching in-memory `Authorization: Bearer <token>` headers on outbound requests, and clearing the token + invoking the SPA 401 handler on unauthorized responses (skipping redirect on `/auth/login` or `/auth/register` form errors).
+- `frontend/src/context/AuthContext.jsx` — React context managing `user`, `token`, `loading`, `isAuthenticated`, `login`, `register`, and `logout`.
+- `frontend/src/components/ProtectedRoute.jsx` — Route wrapper redirecting unauthenticated visitors to `/login`.
+- `frontend/src/components/Navbar.jsx` — 3-zone top bar with CloudPulse brand mark, Dashboard & Incidents links, user email, and Logout button.
+- `frontend/src/components/StatusBadge.jsx` — Color-coded status pill with icon and explicit text label for `UP`, `DEGRADED`, `DOWN`, `PENDING`, `OPEN`, and `RESOLVED`.
+- `frontend/src/components/ServiceModal.jsx` — Accessible dialog modal for creating and editing services with client-side validation (`http`/`https` URL, expected status `100–599`) and backend error display.
+- `frontend/src/pages/Login.jsx` & `frontend/src/pages/Register.jsx` — Authentication screens with field validation, loading states, and router navigation.
+- `frontend/src/pages/Dashboard.jsx` — Main dashboard displaying 4 KPI summary cards (`Total Services`, `Healthy (UP)`, `Down / Degraded`, `Avg Latency`), debounced search + status/tag filters, services table with per-row `Check Now` loading state, Edit modal trigger, delete confirmation modal, and distinct empty/filtered-empty states.
+- `frontend/src/App.jsx` & `frontend/src/main.jsx` — Router wiring `/login`, `/register`, `/dashboard`, and protected placeholders for Phase 5 routes (`/services/:id`, `/incidents`).
+- `README.md` & `DEVELOPMENT_LOG.md` — Updated with Frontend folder structure, setup commands, and Phase 4 log.
+
+### API Integration & Security Decisions
+- **In-Memory Token Storage:** JWT tokens are held in JS/React memory (`api.js` + `AuthContext.jsx`) rather than `localStorage` or `sessionStorage` to protect sessions against XSS token exfiltration.
+- **SPA 401 Handling:** The Axios response interceptor clears the in-memory token and triggers React Router navigation via `AuthContext` instead of hard `window.location` reloads, while exempting failed login/register attempts so inline form errors display cleanly.
+- **Real-Time Dashboard Sync:** Creating, editing, deleting, or triggering `Check Now` on a service immediately updates the affected row/list and refreshes `/services/summary` KPI counters.
+
+### Verification
+- [x] [Code0 Verification] Installed `frontend/` dependencies cleanly, verified 0 production audit vulnerabilities, and confirmed `vite build` bundles all Phase 4 components, contexts, and pages without errors.

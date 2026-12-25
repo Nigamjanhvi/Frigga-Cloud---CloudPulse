@@ -61,6 +61,28 @@
 │   │   └── service.test.js         # Jest + Supertest Phase 2 verification suite
 │   ├── .env.example                # Environment variable template
 │   └── package.json                # Backend dependencies and scripts
+├── frontend/
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── Navbar.jsx          # Top navigation bar with user email & logout
+│   │   │   ├── ProtectedRoute.jsx  # Route guard redirecting unauthenticated users
+│   │   │   ├── ServiceModal.jsx    # Reusable Add / Edit service modal
+│   │   │   └── StatusBadge.jsx     # Color-coded status pill badge
+│   │   ├── context/
+│   │   │   └── AuthContext.jsx     # Auth state, login, register, and logout actions
+│   │   ├── pages/
+│   │   │   ├── Dashboard.jsx       # KPI summary cards, filters, and services table
+│   │   │   ├── Login.jsx           # Sign-in page
+│   │   │   └── Register.jsx        # Account creation page
+│   │   ├── services/
+│   │   │   └── api.js              # Axios client with Bearer & 401 interceptors
+│   │   ├── App.jsx                 # Client-side router and auth shell
+│   │   ├── index.css               # DevOps dashboard styling
+│   │   └── main.jsx                # React DOM entry point
+│   ├── .env.example                # Frontend environment template
+│   ├── index.html                  # HTML entry point & Google Fonts
+│   ├── package.json                # Frontend dependencies and scripts
+│   └── vite.config.js              # Vite configuration
 ├── DEVELOPMENT_LOG.md              # Phase-by-phase engineering & verification log
 └── README.md                       # Project documentation
 ```
@@ -99,6 +121,36 @@
      ```bash
      npm start
      ```
+
+---
+
+## Setup & Installation (Frontend)
+
+1. **Navigate to the frontend directory:**
+   ```bash
+   cd frontend
+   ```
+
+2. **Install dependencies:**
+   ```bash
+   npm install
+   ```
+
+3. **Configure environment variables:**
+   Copy `.env.example` to `.env` and ensure `VITE_API_URL` points to your running backend API:
+   ```bash
+   cp .env.example .env
+   ```
+   Default: `VITE_API_URL=http://localhost:5000/api`
+
+4. **Start the Vite development server:**
+   ```bash
+   npm run dev
+   ```
+   The frontend runs at `http://localhost:5173`. To build for production:
+   ```bash
+   npm run build
+   ```
 
 ---
 
