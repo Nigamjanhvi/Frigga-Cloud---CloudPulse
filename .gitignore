@@ -2,7 +2,11 @@ node_modules/
 build/
 dist/
 coverage/
+.playwright-cli/
 .DS_Store
 *.log
-.env*
+.env
+.env.*
 !.env.example
+!backend/.env.example
+!frontend/.env.example

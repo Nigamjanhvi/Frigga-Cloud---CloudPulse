@@ -104,3 +104,33 @@
 
 ### Verification
 - [x] [Code0 Verification] Installed `frontend/` dependencies cleanly, verified 0 production audit vulnerabilities, and confirmed `vite build` bundles all Phase 4 components, contexts, and pages without errors.
+
+---
+
+## Phase 6: Testing, Docker & Final Polish
+
+### Files Added & Modified
+- `backend/tests/service.test.js` *(Modified)* — Added Phase 6 end-to-end verification tests covering:
+  1. `GET /api/services` without Bearer token returning `401`
+  2. `POST /api/auth/register` and `POST /api/auth/login` returning valid signed JWTs
+  3. `POST /api/services` with an invalid URL returning `400`
+  4. Full CRUD flow (`POST` -> `GET` -> `PUT` -> `DELETE` `/api/services` + `404` post-delete verification)
+- `backend/Dockerfile` & `backend/.dockerignore` *(Added)* — Multi-step Node 20 Alpine production container (`npm ci --omit=dev`, non-root `node` user, `/api/health` Docker `HEALTHCHECK`).
+- `frontend/Dockerfile` & `frontend/.dockerignore` *(Added)* — Two-stage build (`node:20-alpine` Vite production build -> `nginx:1.27-alpine` static server with SPA history fallback and `/api/` reverse proxy to `backend:5000`).
+- `docker-compose.yml` *(Added)* — Orchestrates `mongo:7` (with healthcheck and `mongo_data` volume), `backend`, and `frontend` with environment configuration.
+- `.gitignore` *(Modified)* — Ensures `node_modules/`, `.env`, `.env.*` (preserving `.env.example` templates), `dist/`, `build/`, `coverage/`, and `.playwright-cli/` are excluded from Git.
+- `README.md` *(Rewritten)* — Complete Frigga Cloud Labs submission documentation including Mermaid `graph TD` architecture diagram, local & Docker setup guides, automated test instructions, screenshot placeholders, AI development experience, 5 Code0 tasks breakdown, and Known Limitations.
+- `DEVELOPMENT_LOG.md` *(Modified)* — Added Phase 6 engineering notes and final verification checklist.
+
+### Containerization & Testing Decisions
+- **Nginx `/api/` Reverse Proxy in Docker:** Configuring `frontend/Dockerfile` with an Nginx proxy to `http://backend:5000` allows `VITE_API_URL=/api` to work seamlessly inside Docker Compose while keeping `backend` directly reachable on port `5000`.
+- **Fail-Fast Compose Secret Handling:** `docker-compose.yml` uses `${JWT_SECRET:?...}` rather than embedding a default signing secret in version control.
+- **Stateful CRUD Test Harness:** The Phase 6 CRUD test in `backend/tests/service.test.js` runs an end-to-end `POST -> GET -> PUT -> DELETE` flow through Express routes, auth middleware, Zod schemas, and Mongoose hooks using an isolated in-memory store so `npm test` passes deterministically without requiring a live MongoDB daemon.
+
+### Final Verification Checklist
+- [x] `backend` Jest + Supertest suites (`auth.test.js`, `service.test.js`, `incident.test.js`) execute via `npm test` with all tests passing.
+- [x] `frontend` Vite production bundle compiles cleanly via `npm run build`.
+- [x] Root workspace compiles and lints (`compile_applet` and `lint_applet`) without TypeScript or Vite errors.
+- [x] `backend/Dockerfile`, `frontend/Dockerfile`, `docker-compose.yml`, `.gitignore`, `README.md`, and `DEVELOPMENT_LOG.md` are complete and internally consistent.
+- [ ] Phase 5 UI views (`/services/:id` latency chart and `/incidents` management page) remain placeholder shells in `frontend/src/App.jsx` (documented honestly in `README.md` Known Limitations).
+

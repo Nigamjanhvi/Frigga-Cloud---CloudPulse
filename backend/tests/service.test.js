@@ -394,4 +394,216 @@ describe('CloudPulse Phase 2 - Monitored Services & Health Check Engine', () => 
       expect(res.body.checkLog.status).toBe('UP');
     });
   });
+
+  describe('Phase 6 - Auth & End-to-End Service CRUD Flow', () => {
+    it('Test 1: GET /api/services without token returns 401', async () => {
+      const res = await request(app).get('/api/services');
+
+      expect(res.status).toBe(401);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('Test 2: POST /api/auth/register and POST /api/auth/login return valid JWT', async () => {
+      const users = [];
+
+      jest.spyOn(User, 'findOne').mockImplementation((query) => {
+        const match = users.find((u) => u.email === query.email) || null;
+        return {
+          select: jest.fn().mockResolvedValue(match),
+          then: (resolve, reject) => Promise.resolve(match).then(resolve, reject),
+        };
+      });
+
+      jest.spyOn(User, 'create').mockImplementation(async ({ name, email, password }) => {
+        const doc = new User({ name, email, password });
+        await doc.validate();
+        const bcrypt = require('bcryptjs');
+        const salt = await bcrypt.genSalt(10);
+        doc.password = await bcrypt.hash(password, salt);
+        doc.createdAt = new Date();
+        doc.updatedAt = new Date();
+        users.push(doc);
+        return doc;
+      });
+
+      const registerRes = await request(app)
+        .post('/api/auth/register')
+        .send({
+          name: 'Grace Hopper',
+          email: 'grace@cloudpulse.dev',
+          password: 'Password123!',
+        });
+
+      expect(registerRes.status).toBe(201);
+      expect(registerRes.body.success).toBe(true);
+      expect(typeof registerRes.body.token).toBe('string');
+
+      const registerPayload = jwt.verify(registerRes.body.token, process.env.JWT_SECRET);
+      expect(registerPayload.id).toBe(registerRes.body.user.id);
+
+      const loginRes = await request(app)
+        .post('/api/auth/login')
+        .send({
+          email: 'grace@cloudpulse.dev',
+          password: 'Password123!',
+        });
+
+      expect(loginRes.status).toBe(200);
+      expect(loginRes.body.success).toBe(true);
+      expect(typeof loginRes.body.token).toBe('string');
+
+      const loginPayload = jwt.verify(loginRes.body.token, process.env.JWT_SECRET);
+      expect(loginPayload.id).toBe(registerRes.body.user.id);
+    });
+
+    it('Test 3: POST /api/services with an invalid URL returns 400', async () => {
+      mockAuthenticatedUser();
+
+      const res = await request(app)
+        .post('/api/services')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({
+          name: 'Broken Endpoint',
+          url: 'not-a-valid-url',
+        });
+
+      expect(res.status).toBe(400);
+      expect(res.body.success).toBe(false);
+    });
+
+    it('Test 4: Full CRUD flow (POST -> GET -> PUT -> DELETE /api/services) works end-to-end', async () => {
+      const store = [];
+
+      jest.spyOn(User, 'findById').mockImplementation((id) => ({
+        select: jest.fn().mockResolvedValue(
+          String(id) === userId.toString()
+            ? { _id: userId, name: 'Ada Lovelace', email: 'ada@cloudpulse.dev' }
+            : null
+        ),
+      }));
+
+      jest.spyOn(Service, 'findOne').mockImplementation(async (query) => {
+        return (
+          store.find((item) => {
+            if (query._id && item._id.toString() !== String(query._id)) return false;
+            if (query.userId && item.userId.toString() !== String(query.userId)) return false;
+            if (query.name && item.name !== query.name) return false;
+            if (query._id && query._id.$ne && item._id.toString() === String(query._id.$ne)) {
+              return false;
+            }
+            return true;
+          }) || null
+        );
+      });
+
+      jest.spyOn(Service, 'create').mockImplementation(async (payload) => {
+        const doc = new Service(payload);
+        doc.createdAt = new Date();
+        doc.updatedAt = new Date();
+        store.push(doc);
+        return doc;
+      });
+
+      jest.spyOn(Service, 'find').mockImplementation((query) => {
+        const filtered = store.filter((item) => item.userId.toString() === String(query.userId));
+        return {
+          sort: jest.fn().mockResolvedValue(filtered),
+        };
+      });
+
+      jest.spyOn(CheckLog, 'find').mockImplementation(() => ({
+        sort: jest.fn().mockReturnValue({
+          limit: jest.fn().mockResolvedValue([]),
+        }),
+      }));
+
+      jest.spyOn(Service, 'findOneAndUpdate').mockImplementation(async (query, update) => {
+        const target = store.find(
+          (item) =>
+            item._id.toString() === String(query._id) &&
+            item.userId.toString() === String(query.userId)
+        );
+        if (!target) return null;
+        Object.assign(target, update.$set, { updatedAt: new Date() });
+        return target;
+      });
+
+      jest.spyOn(Service, 'findOneAndDelete').mockImplementation(async (query) => {
+        const idx = store.findIndex(
+          (item) =>
+            item._id.toString() === String(query._id) &&
+            item.userId.toString() === String(query.userId)
+        );
+        if (idx === -1) return null;
+        const [removed] = store.splice(idx, 1);
+        return removed;
+      });
+
+      jest.spyOn(CheckLog, 'deleteMany').mockResolvedValue({ deletedCount: 0 });
+      jest.spyOn(Incident, 'deleteMany').mockResolvedValue({ deletedCount: 0 });
+
+      // 1. POST /api/services
+      const createRes = await request(app)
+        .post('/api/services')
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({
+          name: 'Orders API',
+          url: 'https://orders.example.com/health',
+          method: 'GET',
+          expectedStatus: 200,
+          tag: 'prod',
+        });
+
+      expect(createRes.status).toBe(201);
+      expect(createRes.body.success).toBe(true);
+      const createdId = createRes.body.service.id;
+      expect(createdId).toBeTruthy();
+
+      // 2. GET /api/services & GET /api/services/:id
+      const listRes = await request(app)
+        .get('/api/services')
+        .set('Authorization', `Bearer ${authToken}`);
+
+      expect(listRes.status).toBe(200);
+      expect(listRes.body.count).toBe(1);
+      expect(listRes.body.services[0].name).toBe('Orders API');
+
+      const detailRes = await request(app)
+        .get(`/api/services/${createdId}`)
+        .set('Authorization', `Bearer ${authToken}`);
+
+      expect(detailRes.status).toBe(200);
+      expect(detailRes.body.service.id).toBe(createdId);
+
+      // 3. PUT /api/services/:id
+      const updateRes = await request(app)
+        .put(`/api/services/${createdId}`)
+        .set('Authorization', `Bearer ${authToken}`)
+        .send({
+          name: 'Orders API v2',
+          expectedStatus: 204,
+          tag: 'staging',
+        });
+
+      expect(updateRes.status).toBe(200);
+      expect(updateRes.body.service.name).toBe('Orders API v2');
+      expect(updateRes.body.service.expectedStatus).toBe(204);
+      expect(updateRes.body.service.tag).toBe('staging');
+
+      // 4. DELETE /api/services/:id
+      const deleteRes = await request(app)
+        .delete(`/api/services/${createdId}`)
+        .set('Authorization', `Bearer ${authToken}`);
+
+      expect(deleteRes.status).toBe(200);
+      expect(deleteRes.body.success).toBe(true);
+
+      // Confirm deleted resource returns 404
+      const afterDeleteRes = await request(app)
+        .get(`/api/services/${createdId}`)
+        .set('Authorization', `Bearer ${authToken}`);
+
+      expect(afterDeleteRes.status).toBe(404);
+    });
+  });
 });
