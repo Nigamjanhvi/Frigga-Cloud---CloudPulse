@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const { z } = require('zod');
 const Service = require('../models/Service');
 const CheckLog = require('../models/CheckLog');
+const Incident = require('../models/Incident');
 const { pingService, isSafeMonitorUrl } = require('../services/healthCheckService');
 
 const urlSchema = z
@@ -150,6 +151,49 @@ const getServices = async (req, res, next) => {
   }
 };
 
+const getServicesSummary = async (req, res, next) => {
+  try {
+    const userId = getUserId(req);
+
+    const [services, openIncidentsCount] = await Promise.all([
+      Service.find({ userId }).select('status lastLatencyMs'),
+      Incident.countDocuments({ userId, status: 'OPEN' }),
+    ]);
+
+    const totalServices = services.length;
+    let upCount = 0;
+    let degradedCount = 0;
+    let downCount = 0;
+    let latencySum = 0;
+    let latencySamples = 0;
+
+    for (const service of services) {
+      if (service.status === 'UP') upCount += 1;
+      else if (service.status === 'DEGRADED') degradedCount += 1;
+      else if (service.status === 'DOWN') downCount += 1;
+
+      if (typeof service.lastLatencyMs === 'number' && Number.isFinite(service.lastLatencyMs)) {
+        latencySum += service.lastLatencyMs;
+        latencySamples += 1;
+      }
+    }
+
+    const avgLatencyMs = latencySamples > 0 ? Math.round(latencySum / latencySamples) : 0;
+
+    return res.status(200).json({
+      success: true,
+      totalServices,
+      upCount,
+      degradedCount,
+      downCount,
+      avgLatencyMs,
+      openIncidentsCount,
+    });
+  } catch (error) {
+    return next(error);
+  }
+};
+
 const getServiceById = async (req, res, next) => {
   try {
     const { id } = req.params;
@@ -253,11 +297,14 @@ const deleteService = async (req, res, next) => {
       });
     }
 
-    await CheckLog.deleteMany({ serviceId: service._id });
+    await Promise.all([
+      CheckLog.deleteMany({ serviceId: service._id }),
+      Incident.deleteMany({ serviceId: service._id }),
+    ]);
 
     return res.status(200).json({
       success: true,
-      message: 'Service and associated check logs deleted successfully',
+      message: 'Service and associated logs and incidents deleted successfully',
     });
   } catch (error) {
     return next(error);
@@ -297,6 +344,7 @@ const checkServiceNow = async (req, res, next) => {
 module.exports = {
   createService,
   getServices,
+  getServicesSummary,
   getServiceById,
   updateService,
   deleteService,

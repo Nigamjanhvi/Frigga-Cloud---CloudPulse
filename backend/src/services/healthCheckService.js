@@ -1,6 +1,7 @@
 const net = require('net');
 const { performance } = require('perf_hooks');
 const CheckLog = require('../models/CheckLog');
+const Incident = require('../models/Incident');
 
 const PING_TIMEOUT_MS = 5000;
 const DEGRADED_LATENCY_MS = 1500;
@@ -104,6 +105,36 @@ const isSafeMonitorUrl = (rawUrl) => {
   return { valid: true, url: parsed.toString() };
 };
 
+const ensureOpenIncidentForService = async (service, statusCode, errorMessage, startedAt) => {
+  const existingOpenIncident = await Incident.findOne({
+    serviceId: service._id,
+    status: 'OPEN',
+  });
+
+  if (existingOpenIncident) {
+    return existingOpenIncident;
+  }
+
+  const reason = errorMessage || `HTTP ${statusCode}`;
+  const title = `${service.name} is DOWN (${reason})`.slice(0, 300);
+
+  try {
+    return await Incident.create({
+      serviceId: service._id,
+      userId: service.userId,
+      title,
+      status: 'OPEN',
+      startedAt,
+    });
+  } catch (error) {
+    // Handle concurrent ping race condition gracefully if partial unique index catches duplicate OPEN incident
+    if (error && error.code === 11000) {
+      return Incident.findOne({ serviceId: service._id, status: 'OPEN' });
+    }
+    throw error;
+  }
+};
+
 const pingService = async (service) => {
   const checkedAt = new Date();
   const safetyCheck = isSafeMonitorUrl(service.url);
@@ -175,7 +206,12 @@ const pingService = async (service) => {
   service.lastCheckedAt = checkedAt;
   await service.save();
 
-  return { service, checkLog };
+  let incident = null;
+  if (status === 'DOWN') {
+    incident = await ensureOpenIncidentForService(service, statusCode, errorMessage, checkedAt);
+  }
+
+  return { service, checkLog, incident };
 };
 
 module.exports = {

@@ -11,6 +11,7 @@ const app = require('../src/app');
 const User = require('../src/models/User');
 const Service = require('../src/models/Service');
 const CheckLog = require('../src/models/CheckLog');
+const Incident = require('../src/models/Incident');
 const {
   pingService,
   isSafeMonitorUrl,
@@ -171,6 +172,8 @@ describe('CloudPulse Phase 2 - Monitored Services & Health Check Engine', () => 
         body: { cancel: jest.fn().mockResolvedValue(undefined) },
       });
       jest.spyOn(CheckLog, 'create').mockImplementationOnce(async (doc) => doc);
+      jest.spyOn(Incident, 'findOne').mockResolvedValueOnce(null);
+      jest.spyOn(Incident, 'create').mockImplementationOnce(async (doc) => doc);
 
       const mismatchResult = await pingService(service);
       expect(mismatchResult.service.status).toBe('DOWN');
@@ -182,6 +185,7 @@ describe('CloudPulse Phase 2 - Monitored Services & Health Check Engine', () => 
       abortErr.name = 'AbortError';
       jest.spyOn(global, 'fetch').mockRejectedValueOnce(abortErr);
       jest.spyOn(CheckLog, 'create').mockImplementationOnce(async (doc) => doc);
+      jest.spyOn(Incident, 'findOne').mockResolvedValueOnce({ _id: new mongoose.Types.ObjectId(), status: 'OPEN' });
 
       const timeoutResult = await pingService(service);
       expect(timeoutResult.service.status).toBe('DOWN');
@@ -343,6 +347,9 @@ describe('CloudPulse Phase 2 - Monitored Services & Health Check Engine', () => 
       const deleteLogsSpy = jest
         .spyOn(CheckLog, 'deleteMany')
         .mockResolvedValueOnce({ deletedCount: 4 });
+      const deleteIncidentsSpy = jest
+        .spyOn(Incident, 'deleteMany')
+        .mockResolvedValueOnce({ deletedCount: 1 });
 
       const res = await request(app)
         .delete(`/api/services/${serviceId.toString()}`)
@@ -351,6 +358,7 @@ describe('CloudPulse Phase 2 - Monitored Services & Health Check Engine', () => 
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(deleteLogsSpy).toHaveBeenCalledWith({ serviceId });
+      expect(deleteIncidentsSpy).toHaveBeenCalledWith({ serviceId });
     });
 
     it('POST /api/services/:id/check runs immediate pingService and returns result', async () => {

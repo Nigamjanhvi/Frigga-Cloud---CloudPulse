@@ -51,3 +51,28 @@
 
 ### Verification
 - [x] [Code0 Verification] Verified `Service` & `CheckLog` schemas, SSRF/URL validation, `pingService` (`UP` / `DEGRADED` / `DOWN` / `5000ms` timeout), `/api/services` CRUD + `?status=`/`?tag=`/`?search=` filters, cascaded `CheckLog` deletion, and `POST /api/services/:id/check` via Jest + Supertest (26/26 total tests passing across Phase 1 & Phase 2).
+
+---
+
+## Phase 3: Incident Management & Analytics
+
+### Files Added & Modified
+- `backend/src/models/Incident.js` *(Added)* — Mongoose `Incident` schema (`serviceId`, `userId`, `title`, `status`, `rootCauseNote`, `startedAt`, `resolvedAt`, `timestamps`) with query index `{ userId: 1, status: 1, startedAt: -1 }` and partial unique index on `{ serviceId: 1 }` where `status: 'OPEN'`.
+- `backend/src/services/healthCheckService.js` *(Modified)* — Added `ensureOpenIncidentForService` trigger when `pingService` resolves to `DOWN`, checking for an existing `OPEN` incident before creating `"${service.name} is DOWN (${errorMessage || 'HTTP ' + statusCode})"`.
+- `backend/src/controllers/incidentController.js` *(Added)* — Protected `getIncidents` (populates `serviceId` with `name` and `url`, supports `?status=OPEN|RESOLVED`, sorted newest first) and `resolveIncident` (Zod validation for `rootCauseNote`, sets `status: 'RESOLVED'` and `resolvedAt`).
+- `backend/src/routes/incidentRoutes.js` *(Added)* — Express router mounting `GET /` and `PATCH /:id/resolve` behind `protect` JWT middleware.
+- `backend/src/controllers/serviceController.js` *(Modified)* — Added `getServicesSummary` returning `{ totalServices, upCount, degradedCount, downCount, avgLatencyMs, openIncidentsCount }` for the authenticated user, and updated `deleteService` to also cascade-delete associated `Incident` records.
+- `backend/src/routes/serviceRoutes.js` *(Modified)* — Added `GET /summary` before `/:id` so Express does not treat `"summary"` as a service ObjectId.
+- `backend/src/app.js` *(Modified)* — Mounted `/api/incidents` route module.
+- `backend/tests/service.test.js` *(Modified)* — Updated mocks for `Incident` calls inside `pingService` and `deleteService`.
+- `backend/tests/incident.test.js` *(Added)* — Jest + Supertest verification suite covering auto-incident creation/deduplication, `/api/incidents` filtering/population, `/api/incidents/:id/resolve`, and `/api/services/summary`.
+- `README.md` *(Modified)* — Added Features section, updated folder tree, and documented Incident & Summary API endpoints.
+- `DEVELOPMENT_LOG.md` *(Modified)* — Added Phase 3 engineering notes and verification checklist.
+
+### Auto-Incident Trigger & Analytics Decisions
+- **Deduplicated Auto-Incidents:** On every `DOWN` check result, `healthCheckService` queries for an existing `OPEN` incident for that `serviceId`. If none exists, it creates a new incident; a partial unique index `{ serviceId: 1 }` (`status: 'OPEN'`) plus `E11000` handling prevents duplicate open incidents under concurrent checks.
+- **Route Ordering & Summary Accuracy:** `GET /api/services/summary` is registered before `/:id` to prevent route shadowing. Average latency is computed only across services that have a numeric `lastLatencyMs`, returning `0` when no checks have been recorded yet.
+- **Cascade Integrity:** Deleting a service now removes both `CheckLog` and `Incident` documents tied to that `serviceId`, preventing orphaned references in populated `/api/incidents` responses or inflated `openIncidentsCount`.
+
+### Verification
+- [x] [Code0 Verification] Verified auto-incident creation & deduplication on `DOWN` checks, `GET /api/incidents` (`?status=` filter & `serviceId` population), `PATCH /api/incidents/:id/resolve` (Zod validation, `resolvedAt`, 409 double-resolve guard), and `GET /api/services/summary` via Jest + Supertest (33/33 total tests passing across Phase 1, Phase 2 & Phase 3).

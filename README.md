@@ -4,6 +4,16 @@
 
 ---
 
+## Features
+
+- **JWT Authentication:** Secure user registration, login, and profile retrieval using `bcryptjs` password hashing, Zod payload validation, and Bearer JWT authentication.
+- **Monitored Service Management:** Full CRUD lifecycle for `GET`/`HEAD` endpoints with environment tags (`prod`, `staging`, `dev`), custom expected HTTP status codes, and search/status/tag filtering.
+- **Active Health Check Engine:** Native `fetch` + `AbortController` pings with a 5000ms timeout, classifying endpoints as `UP` (`<= 1500ms`), `DEGRADED` (`> 1500ms`), or `DOWN` and storing historical `CheckLog` records.
+- **Automatic Incident Tracking:** Automatically opens deduplicated incidents when a service check fails (`DOWN`) and allows engineers to resolve incidents with root-cause postmortem notes.
+- **Dashboard Summary Analytics:** Real-time per-user aggregation of total services, status breakdowns, average latency, and open incident counts.
+
+---
+
 ## Tech Stack
 
 - **Runtime:** Node.js
@@ -27,23 +37,27 @@
 │   │   │   └── db.js               # MongoDB connection & graceful exit
 │   │   ├── controllers/
 │   │   │   ├── authController.js   # Register, login, and profile handlers
-│   │   │   └── serviceController.js # Monitored service CRUD & manual check handlers
+│   │   │   ├── incidentController.js # Incident listing and resolution handlers
+│   │   │   └── serviceController.js # Monitored service CRUD, summary & ping handlers
 │   │   ├── middleware/
 │   │   │   ├── auth.js             # JWT Bearer verification middleware
 │   │   │   └── errorHandler.js     # Centralized Zod, Mongoose & 500 error handler
 │   │   ├── models/
 │   │   │   ├── CheckLog.js         # Mongoose CheckLog schema for ping history
+│   │   │   ├── Incident.js         # Mongoose Incident schema for outage tracking
 │   │   │   ├── Service.js          # Mongoose Service schema with compound unique index
 │   │   │   └── User.js             # Mongoose User schema with bcrypt password hook
 │   │   ├── routes/
 │   │   │   ├── authRoutes.js       # /api/auth route definitions
+│   │   │   ├── incidentRoutes.js   # /api/incidents protected route definitions
 │   │   │   └── serviceRoutes.js    # /api/services protected route definitions
 │   │   ├── services/
-│   │   │   └── healthCheckService.js # Fetch + AbortController ping engine
+│   │   │   └── healthCheckService.js # Fetch + AbortController ping & incident trigger
 │   │   ├── app.js                  # Express app setup (middleware, routes, health)
 │   │   └── server.js               # Env loading, DB bootstrap, HTTP listener
 │   ├── tests/
 │   │   ├── auth.test.js            # Jest + Supertest Phase 1 verification suite
+│   │   ├── incident.test.js        # Jest + Supertest Phase 3 verification suite
 │   │   └── service.test.js         # Jest + Supertest Phase 2 verification suite
 │   ├── .env.example                # Environment variable template
 │   └── package.json                # Backend dependencies and scripts
@@ -101,14 +115,22 @@
 
 ### Monitored Services & Health Checks
 
-| Method   | Endpoint                  | Access    | Description                                                       |
-| -------- | ------------------------- | --------- | ----------------------------------------------------------------- |
+| Method   | Endpoint                  | Access    | Description                                                         |
+| -------- | ------------------------- | --------- | ------------------------------------------------------------------- |
+| `GET`    | `/api/services/summary`   | Protected | Returns service status counts, average latency, and open incidents  |
 | `POST`   | `/api/services`           | Protected | Creates a new monitored service (validates public `http/https` URL) |
-| `GET`    | `/api/services`           | Protected | Lists user services; supports `?status=`, `?tag=`, and `?search=` |
+| `GET`    | `/api/services`           | Protected | Lists user services; supports `?status=`, `?tag=`, and `?search=`   |
 | `GET`    | `/api/services/:id`       | Protected | Returns service details and last 20 `CheckLog` entries (newest first) |
-| `PUT`    | `/api/services/:id`       | Protected | Updates a monitored service with Zod validation                   |
-| `DELETE` | `/api/services/:id`       | Protected | Deletes a service and all associated `CheckLog` records           |
-| `POST`   | `/api/services/:id/check` | Protected | Runs an immediate health check ping and returns updated status/log |
+| `PUT`    | `/api/services/:id`       | Protected | Updates a monitored service with Zod validation                     |
+| `DELETE` | `/api/services/:id`       | Protected | Deletes a service and associated `CheckLog` & `Incident` records    |
+| `POST`   | `/api/services/:id/check` | Protected | Runs an immediate health check ping and returns updated status/log  |
+
+### Incident Management
+
+| Method  | Endpoint                    | Access    | Description                                                             |
+| ------- | --------------------------- | --------- | ----------------------------------------------------------------------- |
+| `GET`   | `/api/incidents`            | Protected | Lists incidents (populated with service `name` & `url`); supports `?status=OPEN\|RESOLVED` |
+| `PATCH` | `/api/incidents/:id/resolve` | Protected | Resolves an open incident with an optional `rootCauseNote` and timestamp |
 
 ---
 
